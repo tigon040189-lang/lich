@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Lịch Trình Cá Nhân</title>
+
+  <!-- Apple PWA & Safe Area (Tai thỏ / Dynamic Island) -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Lịch Trình Cá Nhân" />
+  <meta name="theme-color" content="#FAF9F6" />
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            canvas: '#FAF9F6',
+            surface: '#FFFFFF',
+            ink: '#18181B',
+            muted: '#71717A',
+            line: '#E4E4E7',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --hour-h: 60px; /* 1px per minute */
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background-color: #FAF9F6;
+      color: #18181B;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      padding-top: var(--sat);
+      padding-bottom: var(--sab);
+      padding-left: var(--sal);
+      padding-right: var(--sar);
+      overflow-x: hidden;
+    }
+
+    /* 14 hours: 07:00 -> 21:00 = 840px; solid line every 60px, dashed line every 30px */
+    .timeline-grid {
+      height: calc(14 * var(--hour-h));
+      background-image:
+        repeating-linear-gradient(
+          to bottom,
+          transparent 0px,
+          transparent calc(var(--hour-h) / 2 - 1px),
+          transparent calc(var(--hour-h) / 2 - 1px),
+          transparent calc(var(--hour-h) / 2),
+          transparent calc(var(--hour-h) / 2),
+          transparent calc(var(--hour-h) - 1px),
+          #E4E4E7 calc(var(--hour-h) - 1px),
+          #E4E4E7 var(--hour-h)
+        );
+      position: relative;
+    }
+
+    .half-hour-rule {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed #E4E4E7;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-canvas text-ink antialiased selection:bg-zinc-900 selection:text-white">
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-canvas/95 backdrop-blur border-b border-line">
+      <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <!-- Left: Month/Year + Date Nav -->
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-1">
+            <button id="btn-prev" type="button" title="Trước" class="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center text-ink hover:bg-zinc-100 active:scale-95 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <button id="btn-today" type="button" class="h-8 px-2.5 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-zinc-100 active:scale-95 transition">
+              Hôm nay
+            </button>
+            <button id="btn-next" type="button" title="Sau" class="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center text-ink hover:bg-zinc-100 active:scale-95 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+          <div class="min-w-0">
+            <h1 id="header-month-year" class="text-sm sm:text-base font-bold tracking-tight text-ink truncate">Tháng 12, 2026</h1>
+            <p class="text-[11px] text-muted hidden sm:block">Lịch Trình Cá Nhân · Time-blocking</p>
+          </div>
+        </div>
+
+        <!-- Center: Live Status ("Đang diễn ra / Sắp tới") -->
+        <div id="live-status-bar" class="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:max-w-md flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-line text-xs">
+          <span id="live-status-dot" class="w-2 h-2 rounded-full bg-red-600 shrink-0"></span>
+          <span id="live-status-text" class="truncate text-ink font-medium">Đang cập nhật trạng thái...</span>
+        </div>
+
+        <!-- Right: View Switcher + Sample + Cloud Sync -->
+        <div class="order-2 sm:order-3 flex items-center gap-1.5">
+          <div class="inline-flex rounded-lg bg-surface border border-line p-0.5">
+            <button id="btn-view-day" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold transition">Ngày</button>
+            <button id="btn-view-week" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold transition">Tuần</button>
+          </div>
+          <button id="btn-sample-desktop" type="button" class="hidden md:inline-flex items-center h-8 px-2.5 rounded-lg bg-surface border border-line text-xs font-medium text-muted hover:text-ink hover:bg-zinc-100 transition">
+            Xóa dữ liệu mẫu
+          </button>
+          <button id="btn-firebase-open" type="button" title="Cấu hình Firebase Firestore" class="h-8 px-2.5 rounded-lg bg-surface border border-line text-xs font-medium text-ink hover:bg-zinc-100 flex items-center gap-1.5 transition">
+            <span id="sync-dot" class="w-2 h-2 rounded-full bg-zinc-400"></span>
+            <span id="sync-text" class="hidden lg:inline">Lưu máy</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Quick 7-Day Strip (T2 - CN) -->
+      <div id="mobile-day-strip" class="md:hidden border-t border-line bg-canvas px-2 py-1.5">
+        <div id="mobile-day-strip-grid" class="grid grid-cols-7 gap-1"></div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-2 sm:px-6 py-3 pb-24 md:pb-8">
+      <!-- Day View -->
+      <section id="day-view" class="hidden">
+        <div class="mb-2.5 flex items-center justify-between gap-2 px-1">
+          <div>
+            <h2 id="day-view-title" class="text-sm sm:text-base font-bold text-ink">Thứ Bảy, 12/12/2026</h2>
+            <p id="day-view-subtitle" class="text-xs text-muted">07:00 – 21:00 · Chạm ô giờ trống để thêm việc</p>
+          </div>
+          <button id="btn-sample-mobile" type="button" class="md:hidden px-2.5 py-1.5 rounded-lg bg-surface border border-line text-[11px] font-medium text-ink">
+            Xóa dữ liệu mẫu
+          </button>
+        </div>
+
+        <div class="rounded-xl bg-surface border border-line overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div class="grid grid-cols-[54px_1fr]">
+            <div id="day-axis" class="border-r border-line bg-canvas/50 select-none"></div>
+            <div id="day-grid" class="timeline-grid select-none"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Weekly Overview (7 columns: T2 - CN) -->
+      <section id="week-view" class="hidden">
+        <div class="rounded-xl bg-surface border border-line overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div class="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] border-b border-line bg-canvas/70">
+            <div id="week-year-cell" class="p-2 border-r border-line flex items-center justify-center text-[11px] font-bold text-muted tabular-nums">
+              2026
+            </div>
+            <div id="week-headers" class="col-span-7 grid grid-cols-7 divide-x divide-line"></div>
+          </div>
+
+          <div class="grid grid-cols-[54px_repeat(7,minmax(0,1fr))]">
+            <div id="week-axis" class="border-r border-line bg-canvas/50 select-none"></div>
+            <div id="week-columns" class="col-span-7 grid grid-cols-7 divide-x divide-line"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Add Button (+) -->
+    <button
+      id="fab-add"
+      type="button"
+      title="Thêm khối công việc"
+      style="bottom: calc(1.25rem + var(--sab)); right: calc(1.25rem + var(--sar));"
+      class="fixed z-30 w-14 h-14 rounded-full bg-ink text-white shadow-lg hover:bg-zinc-800 active:scale-95 flex items-center justify-center transition"
+    >
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
+      </svg>
+    </button>
+
+    <!-- In-App Reminder Floating Card -->
+    <div
+      id="reminder-card"
+      class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[94vw] max-w-md rounded-xl bg-surface border-2 border-ink shadow-2xl p-3.5"
+    >
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-red-600 animate-pulse"></span>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Nhắc lịch công việc</span>
+          </div>
+          <p id="reminder-card-title" class="text-sm font-bold text-ink mt-1 truncate"></p>
+          <p id="reminder-card-time" class="text-xs text-muted tabular-nums"></p>
+        </div>
+        <button id="reminder-close" type="button" class="text-muted hover:text-ink p-1" aria-label="Đóng">✕</button>
+      </div>
+      <div class="mt-3 flex items-center gap-2">
+        <button id="reminder-snooze" type="button" class="flex-1 py-2 px-3 rounded-lg bg-canvas border border-line text-xs font-semibold text-ink hover:bg-zinc-100 transition">
+          Báo lại sau 5 phút
+        </button>
+        <button id="reminder-done" type="button" class="flex-1 py-2 px-3 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition">
+          Đã nắm / Hoàn thành
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal: Create / Edit Task -->
+    <div id="modal-form" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-surface border border-line p-4 sm:p-6 shadow-2xl">
+        <div class="flex items-center justify-between pb-3 border-b border-line">
+          <h3 id="form-title" class="text-base font-bold text-ink">Thêm khối công việc</h3>
+          <button id="form-close" type="button" class="w-8 h-8 rounded-lg hover:bg-zinc-100 flex items-center justify-center text-muted hover:text-ink">✕</button>
+        </div>
+
+        <form id="task-form" class="mt-4 space-y-3.5">
+          <input type="hidden" id="f-id" />
+          <input type="hidden" id="f-series-id" />
+          <input type="hidden" id="f-scope" value="single" />
+
+          <div>
+            <label for="f-title" class="block text-xs font-semibold text-ink mb-1">Tiêu đề công việc *</label>
+            <input id="f-title" type="text" required placeholder="Nhập tên công việc hoặc khối tập trung..." class="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:outline-none focus:border-ink" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label for="f-date" class="block text-xs font-semibold text-ink mb-1">Ngày thực hiện</label>
+              <input id="f-date" type="date" required class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink tabular-nums focus:outline-none focus:border-ink" />
+            </div>
+            <div>
+              <label for="f-start" class="block text-xs font-semibold text-ink mb-1">Giờ bắt đầu</label>
+              <select id="f-start" class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink tabular-nums focus:outline-none focus:border-ink"></select>
+            </div>
+            <div>
+              <label for="f-end" class="block text-xs font-semibold text-ink mb-1">Giờ kết thúc</label>
+              <select id="f-end" class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink tabular-nums focus:outline-none focus:border-ink"></select>
+            </div>
+          </div>
+
+          <!-- Overlap Warning (Amber Accent) -->
+          <div id="overlap-box" class="hidden rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-start gap-2">
+            <span class="font-bold text-amber-700 shrink-0">⚠ Trùng giờ:</span>
+            <span id="overlap-msg"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="f-reminder" class="block text-xs font-semibold text-ink mb-1">Nhắc lịch</label>
+              <select id="f-reminder" class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink focus:outline-none focus:border-ink">
+                <option value="none">Không nhắc</option>
+                <option value="0">Đúng giờ</option>
+                <option value="5">Trước 5 phút</option>
+                <option value="15" selected>Trước 15 phút</option>
+                <option value="30">Trước 30 phút</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="f-repeat" class="block text-xs font-semibold text-ink mb-1">Lặp lại</label>
+              <select id="f-repeat" class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink focus:outline-none focus:border-ink">
+                <option value="none">Không lặp</option>
+                <option value="daily_7">Hàng ngày (7 ngày)</option>
+                <option value="weekly_4">Hàng tuần (4 tuần)</option>
+                <option value="weekly_52">Hàng tuần cả năm (52 tuần)</option>
+                <option value="weekly_until">Hàng tuần đến ngày...</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="f-repeat-until-wrap" class="hidden">
+            <label for="f-repeat-until" class="block text-xs font-semibold text-ink mb-1">Lặp hàng tuần đến ngày</label>
+            <input id="f-repeat-until" type="date" class="w-full rounded-lg border border-line bg-canvas px-2.5 py-2 text-sm text-ink tabular-nums focus:outline-none focus:border-ink" />
+          </div>
+
+          <div>
+            <label for="f-notes" class="block text-xs font-semibold text-ink mb-1">Ghi chú ngắn</label>
+            <textarea id="f-notes" rows="2" placeholder="Ghi chú thêm nếu cần..." class="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:outline-none focus:border-ink"></textarea>
+          </div>
+
+          <div class="pt-2 flex items-center justify-end gap-2 border-t border-line">
+            <button id="form-cancel" type="button" class="px-4 py-2 rounded-lg border border-line bg-surface text-xs font-semibold text-ink hover:bg-zinc-100 transition">Hủy</button>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition">Lưu công việc</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal: Task Detail & Quick Actions -->
+    <div id="modal-detail" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-surface border border-line p-4 sm:p-6 shadow-2xl">
+        <div class="flex items-start justify-between gap-2 pb-3 border-b border-line">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="d-series-badge" class="hidden text-xs font-bold px-1.5 py-0.5 rounded bg-zinc-100 text-ink">↻ Chuỗi lặp</span>
+              <span id="d-status-badge" class="text-xs font-medium text-muted"></span>
+            </div>
+            <h3 id="d-title" class="text-base font-bold text-ink mt-1 break-words"></h3>
+            <p id="d-datetime" class="text-xs text-muted tabular-nums mt-0.5"></p>
+          </div>
+          <button id="detail-close" type="button" class="w-8 h-8 rounded-lg hover:bg-zinc-100 flex items-center justify-center text-muted hover:text-ink">✕</button>
+        </div>
+
+        <div class="py-3 space-y-2 text-xs">
+          <p class="text-muted"><span class="font-semibold text-ink">Nhắc lịch:</span> <span id="d-reminder"></span></p>
+          <div>
+            <p class="font-semibold text-ink mb-0.5">Ghi chú:</p>
+            <p id="d-notes" class="text-muted whitespace-pre-line bg-canvas border border-line rounded-lg p-2.5"></p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-line">
+          <button id="d-toggle-done" type="button" class="py-2 px-3 rounded-lg border border-line bg-canvas text-xs font-semibold text-ink hover:bg-zinc-100 transition">✓ Hoàn thành</button>
+          <button id="d-copy" type="button" class="py-2 px-3 rounded-lg border border-line bg-canvas text-xs font-semibold text-ink hover:bg-zinc-100 transition">⧉ Nhân bản (Copy & Sửa)</button>
+          <button id="d-tomorrow" type="button" class="py-2 px-3 rounded-lg border border-line bg-canvas text-xs font-semibold text-ink hover:bg-zinc-100 transition">→ Dời mai</button>
+          <button id="d-ics" type="button" class="py-2 px-3 rounded-lg border border-line bg-canvas text-xs font-semibold text-ink hover:bg-zinc-100 transition"> Thêm Lịch iPhone (.ics)</button>
+        </div>
+
+        <div class="mt-3 pt-3 border-t border-line flex items-center justify-between gap-2">
+          <button id="d-delete" type="button" class="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 transition">Xóa</button>
+          <button id="d-edit" type="button" class="px-4 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition">Chỉnh sửa</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Series Scope ("Chỉ buổi này" vs "Buổi này & về sau") -->
+    <div id="modal-scope" class="hidden fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+      <div class="w-full max-w-sm rounded-2xl bg-surface border border-line p-5 shadow-2xl">
+        <h3 id="scope-title" class="text-sm font-bold text-ink">Áp dụng cho chuỗi lặp lại (↻)</h3>
+        <p id="scope-desc" class="text-xs text-muted mt-1"></p>
+        <div class="mt-4 space-y-2">
+          <button id="scope-single" type="button" class="w-full py-2.5 px-3 rounded-lg border border-line bg-canvas text-xs font-semibold text-ink hover:bg-zinc-100 text-left transition">Chỉ buổi này</button>
+          <button id="scope-following" type="button" class="w-full py-2.5 px-3 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 text-left transition">Buổi này & về sau</button>
+        </div>
+        <button id="scope-cancel" type="button" class="mt-3 w-full py-1.5 text-xs font-medium text-muted hover:text-ink">Hủy</button>
+      </div>
+    </div>
+
+    <!-- Modal: Firebase Firestore Configuration -->
+    <div id="modal-firebase" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div class="w-full max-w-md rounded-2xl bg-surface border border-line p-5 shadow-2xl">
+        <div class="flex items-center justify-between pb-2.5 border-b border-line">
+          <h3 class="text-sm font-bold text-ink">Đồng bộ Firebase Firestore</h3>
+          <button id="fb-close" type="button" class="text-muted hover:text-ink">✕</button>
+        </div>
+        <p class="text-xs text-muted mt-2.5">
+          Dữ liệu luôn lưu tức thì vào <code class="text-ink font-semibold">localStorage</code>. Dán JSON cấu hình Firebase Firestore để đồng bộ giữa iPhone và Laptop:
+        </p>
+        <textarea id="fb-input" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="mt-2.5 w-full rounded-lg border border-line bg-canvas p-2.5 text-xs font-mono text-ink focus:outline-none focus:border-ink"></textarea>
+        <div class="mt-3 flex items-center justify-between gap-2">
+          <button id="fb-clear" type="button" class="px-3 py-2 rounded-lg border border-line text-xs font-semibold text-muted hover:text-ink">Ngắt kết nối</button>
+          <button id="fb-save" type="button" class="px-4 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800">Lưu & Đồng bộ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'ltcn_tasks_v1';
+      const SAMPLE_SEEDED_KEY = 'ltcn_sample_seeded_v1';
+      const FB_CFG_KEY = 'ltcn_fb_config_v1';
+
+      const START_HOUR = 7;
+      const END_HOUR = 21;
+      const HOUR_H = 60; // 1px per minute
+
+      const WEEKDAYS_FULL = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+      const WEEKDAYS_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+      function pad2(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function toDateKey(dateObj) {
+        const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      }
+
+      function parseDateKey(key) {
+        const parts = key.split('-').map(Number);
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      }
+
+      function addDaysKey(key, days) {
+        const d = parseDateKey(key);
+        d.setDate(d.getDate() + days);
+        return toDateKey(d);
+      }
+
+      function formatDDMM(key) {
+        const parts = key.split('-');
+        return parts[2] + '/' + parts[1];
+      }
+
+      function formatDDMMYYYY(key) {
+        const parts = key.split('-');
+        return parts[2] + '/' + parts[1] + '/' + parts[0];
+      }
+
+      function formatFullDay(key) {
+        const d = parseDateKey(key);
+        return WEEKDAYS_FULL[d.getDay()] + ', ' + formatDDMMYYYY(key);
+      }
+
+      function formatMonthYear(key) {
+        const parts = key.split('-').map(Number);
+        return 'Tháng ' + parts[1] + ', ' + parts[0];
+      }
+
+      function getMondayKey(key) {
+        const d = parseDateKey(key);
+        const day = d.getDay();
+        const diff = day === 0 ? -6 : 1 - day;
+        d.setDate(d.getDate() + diff);
+        return toDateKey(d);
+      }
+
+      function toMinutes(hhmm) {
+        const p = hhmm.split(':').map(Number);
+        return p[0] * 60 + p[1];
+      }
+
+      function fromMinutes(mins) {
+        return pad2(Math.floor(mins / 60)) + ':' + pad2(mins % 60);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&')
+          .replace(/</g, '<')
+          .replace(/>/g, '>')
+          .replace(/"/g, '"');
+      }
+
+      function createSampleTasks(todayKey) {
+        const seriesId = 'series_demo_weekly';
+        return [
+          {
+            id: 'demo_1',
+            seriesId: seriesId,
+            title: 'Rà soát mục tiêu & ưu tiên đầu ngày',
+            date: todayKey,
+            startTime: '08:00',
+            endTime: '09:00',
+            reminderMinutes: 15,
+            repeatType: 'weekly_4',
+            notes: 'Chốt 3 việc quan trọng nhất trong ngày.',
+            completed: false,
+            isSample: true,
+          },
+          {
+            id: 'demo_2',
+            seriesId: null,
+            title: 'Tập trung chuyên môn (Deep Work)',
+            date: todayKey,
+            startTime: '09:30',
+            endTime: '11:30',
+            reminderMinutes: 10,
+            repeatType: 'none',
+            notes: 'Xử lý tác vụ đòi hỏi sự tập trung cao.',
+            completed: false,
+            isSample: true,
+          },
+          {
+            id: 'demo_3',
+            seriesId: null,
+            title: 'Nghỉ trưa & tái tạo năng lượng',
+            date: todayKey,
+            startTime: '12:00',
+            endTime: '13:00',
+            reminderMinutes: 0,
+            repeatType: 'none',
+            notes: '',
+            completed: false,
+            isSample: true,
+          },
+          {
+            id: 'demo_4',
+            seriesId: null,
+            title: 'Họp trao đổi & điều phối công việc',
+            date: todayKey,
+            startTime: '14:30',
+            endTime: '15:30',
+            reminderMinutes: 15,
+            repeatType: 'none',
+            notes: 'Cập nhật tiến độ và phân công đầu việc.',
+            completed: false,
+            isSample: true,
+          },
+          {
+            id: 'demo_5',
+            seriesId: null,
+            title: 'Tổng kết ngày & chuẩn bị ngày mai',
+            date: addDaysKey(todayKey, 1),
+            startTime: '17:00',
+            endTime: '18:00',
+            reminderMinutes: 15,
+            repeatType: 'none',
+            notes: '',
+            completed: false,
+            isSample: true,
+          },
+        ];
+      }
+
+      const appState = {
+        tasks: [],
+        selectedDate: toDateKey(new Date()),
+        viewMode: window.innerWidth >= 768 ? 'week' : 'day',
+        detailId: null,
+        pendingScope: null,
+        activeReminder: null,
+        snoozed: {},
+        notified: {},
+        fbDocsRef: null,
+        fbUnsub: null,
+      };
+
+      function saveTasks(syncCloud = true) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.tasks));
+        } catch (_) {}
+        if (syncCloud && appState.fbDocsRef) {
+          pushAllToFirestore();
+        }
+      }
+
+      function loadTasks() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              appState.tasks = parsed;
+              return;
+            }
+          }
+        } catch (_) {}
+
+        if (!localStorage.getItem(SAMPLE_SEEDED_KEY)) {
+          localStorage.setItem(SAMPLE_SEEDED_KEY, '1');
+          appState.tasks = createSampleTasks(toDateKey(new Date()));
+          saveTasks(false);
+        } else {
+          appState.tasks = [];
+        }
+      }
+
+      // Optional Firebase Firestore sync without blocking startup
+      function initFirebaseSync() {
+        const dot = document.getElementById('sync-dot');
+        const txt = document.getElementById('sync-text');
+        const rawCfg = localStorage.getItem(FB_CFG_KEY);
+
+        if (!rawCfg) {
+          dot.className = 'w-2 h-2 rounded-full bg-zinc-400';
+          txt.textContent = 'Lưu máy';
+          return;
+        }
+
+        let cfg;
+        try {
+          cfg = JSON.parse(rawCfg);
+        } catch (_) {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+          txt.textContent = 'JSON lỗi';
+          return;
+        }
+
+        function startCompat() {
+          try {
+            if (!window.firebase || !window.firebase.firestore) return;
+            const appName = 'ltcn_firebase_app';
+            const existing = window.firebase.apps.find((a) => a.name === appName);
+            const fbApp = existing || window.firebase.initializeApp(cfg, appName);
+            const db = fbApp.firestore();
+            const col = db.collection('ltcn_timeblocks');
+            appState.fbDocsRef = col;
+
+            dot.className = 'w-2 h-2 rounded-full bg-emerald-600';
+            txt.textContent = 'Firestore';
+
+            if (appState.fbUnsub) appState.fbUnsub();
+            appState.fbUnsub = col.onSnapshot((snap) => {
+              const items = [];
+              snap.forEach((doc) => items.push(doc.data()));
+              if (items.length > 0) {
+                appState.tasks = items;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.tasks));
+                renderApp();
+              }
+            });
+          } catch (err) {
+            dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+            txt.textContent = 'Lỗi Sync';
+          }
+        }
+
+        if (window.firebase && window.firebase.firestore) {
+          startCompat();
+        } else {
+          const s1 = document.createElement('script');
+          s1.src = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js';
+          s1.async = true;
+          s1.onload = () => {
+            const s2 = document.createElement('script');
+            s2.src = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js';
+            s2.async = true;
+            s2.onload = startCompat;
+            document.head.appendChild(s2);
+          };
+          document.head.appendChild(s1);
+        }
+      }
+
+      function pushAllToFirestore() {
+        if (!appState.fbDocsRef) return;
+        appState.tasks.forEach((t) => {
+          appState.fbDocsRef.doc(t.id).set(t).catch(() => {});
+        });
+      }
+
+      function deleteDocFromFirestore(id) {
+        if (!appState.fbDocsRef) return;
+        appState.fbDocsRef.doc(id).delete().catch(() => {});
+      }
+
+      // Soft Web Audio API chime
+      function playChime() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          const ctx = new Ctx();
+          const freqs = [523.25, 659.25, 783.99];
+          freqs.forEach((f, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = f;
+            const t0 = ctx.currentTime + i * 0.14;
+            gain.gain.setValueAtTime(0.001, t0);
+            gain.gain.exponentialRampToValueAtTime(0.07, t0 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t0);
+            osc.stop(t0 + 0.6);
+          });
+        } catch (_) {}
+      }
+
+      // RFC 5545 (.ics) with VALARM
+      function downloadICS(task) {
+        const ymd = task.date.replace(/-/g, '');
+        const dtStart = ymd + 'T' + task.startTime.replace(':', '') + '00';
+        const dtEnd = ymd + 'T' + task.endTime.replace(':', '') + '00';
+        const now = new Date();
+        const dtStamp =
+          now.getUTCFullYear() +
+          pad2(now.getUTCMonth() + 1) +
+          pad2(now.getUTCDate()) +
+          'T' +
+          pad2(now.getUTCHours()) +
+          pad2(now.getUTCMinutes()) +
+          pad2(now.getUTCSeconds()) +
+          'Z';
+
+        const esc = (s) =>
+          String(s || '')
+            .replace(/\\/g, '\\\\')
+            .replace(/\n/g, '\\n')
+            .replace(/,/g, '\\,')
+            .replace(/;/g, '\\;');
+
+        const mins = task.reminderMinutes === 'none' || task.reminderMinutes == null ? 15 : Number(task.reminderMinutes);
+
+        const content = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Lich Trinh Ca Nhan//VI',
+          'CALSCALE:GREGORIAN',
+          'BEGIN:VEVENT',
+          'UID:' + task.id + '@lichtrinhcanhan.local',
+          'DTSTAMP:' + dtStamp,
+          'DTSTART:' + dtStart,
+          'DTEND:' + dtEnd,
+          'SUMMARY:' + esc(task.title),
+          'DESCRIPTION:' + esc(task.notes || ''),
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'DESCRIPTION:' + esc(task.title),
+          'TRIGGER:-PT' + mins + 'M',
+          'END:VALARM',
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n');
+
+        const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = task.date + '_' + task.startTime.replace(':', '') + '.ics';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function getOverlaps(dateKey, startTime, endTime, excludeId) {
+        const s1 = toMinutes(startTime);
+        const e1 = toMinutes(endTime);
+        return appState.tasks.filter((t) => {
+          if (t.date !== dateKey) return false;
+          if (excludeId && t.id === excludeId) return false;
+          const s2 = toMinutes(t.startTime);
+          const e2 = toMinutes(t.endTime);
+          return s1 < e2 && e1 > s2;
+        });
+      }
+
+      function expandSeries(params) {
+        const dates = [params.date];
+        if (params.repeatType === 'daily_7') {
+          for (let i = 1; i < 7; i++) dates.push(addDaysKey(params.date, i));
+        } else if (params.repeatType === 'weekly_4') {
+          for (let i = 1; i < 4; i++) dates.push(addDaysKey(params.date, i * 7));
+        } else if (params.repeatType === 'weekly_52') {
+          for (let i = 1; i < 52; i++) dates.push(addDaysKey(params.date, i * 7));
+        } else if (params.repeatType === 'weekly_until' && params.repeatUntil) {
+          let cur = addDaysKey(params.date, 7);
+          let count = 0;
+          while (cur <= params.repeatUntil && count < 200) {
+            dates.push(cur);
+            cur = addDaysKey(cur, 7);
+            count++;
+          }
+        }
+
+        const seriesId = dates.length > 1 ? 'series_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) : null;
+        return dates.map((dKey, idx) => ({
+          id: 'task_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+          seriesId: seriesId,
+          title: params.title,
+          date: dKey,
+          startTime: params.startTime,
+          endTime: params.endTime,
+          reminderMinutes: params.reminderMinutes,
+          repeatType: params.repeatType,
+          repeatUntil: params.repeatUntil || null,
+          notes: params.notes || '',
+          completed: false,
+        }));
+      }
+
+      function updateStatusBar() {
+        const focusDate = appState.viewMode === 'week' ? getMondayKey(appState.selectedDate) : appState.selectedDate;
+        document.getElementById('header-month-year').textContent = formatMonthYear(focusDate);
+
+        const now = new Date();
+        const todayKey = toDateKey(now);
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+
+        const openToday = appState.tasks
+          .filter((t) => t.date === todayKey && !t.completed)
+          .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+
+        const active = openToday.find((t) => nowMins >= toMinutes(t.startTime) && nowMins < toMinutes(t.endTime));
+        const upcoming = openToday.find((t) => toMinutes(t.startTime) > nowMins);
+
+        const dot = document.getElementById('live-status-dot');
+        const text = document.getElementById('live-status-text');
+
+        if (active) {
+          const rem = toMinutes(active.endTime) - nowMins;
+          dot.className = 'w-2 h-2 rounded-full bg-red-600 shrink-0';
+          text.innerHTML = '<span class="font-bold text-red-700">Đang diễn ra:</span> ' + escapeHtml(active.title) + ' <span class="text-muted tabular-nums">(còn ' + rem + ' phút)</span>';
+        } else if (upcoming) {
+          const diff = toMinutes(upcoming.startTime) - nowMins;
+          dot.className = 'w-2 h-2 rounded-full bg-ink shrink-0';
+          text.innerHTML = '<span class="font-bold text-ink">Sắp tới:</span> ' + escapeHtml(upcoming.title) + ' <span class="text-muted tabular-nums">(sau ' + diff + ' phút · ' + upcoming.startTime + ')</span>';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-zinc-400 shrink-0';
+          text.textContent = 'Không còn công việc nào trong hôm nay';
+        }
+      }
+
+      function renderMobileStrip() {
+        const grid = document.getElementById('mobile-day-strip-grid');
+        grid.innerHTML = '';
+        const monday = getMondayKey(appState.selectedDate);
+        const todayKey = toDateKey(new Date());
+
+        for (let i = 0; i < 7; i++) {
+          const key = addDaysKey(monday, i);
+          const d = parseDateKey(key);
+          const selected = key === appState.selectedDate;
+          const isToday = key === todayKey;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'flex flex-col items-center py-1 px-0.5 rounded-lg border transition tabular-nums ' +
+            (selected ? 'bg-ink text-white border-ink' : 'bg-surface text-ink border-line hover:bg-zinc-100');
+          btn.innerHTML =
+            '<span class="text-[10px] font-semibold ' + (selected ? 'text-zinc-200' : 'text-muted') + '">' + WEEKDAYS_SHORT[d.getDay()] + '</span>' +
+            '<span class="text-[11px] font-bold leading-tight">' + formatDDMM(key) + '</span>' +
+            '<span class="text-[9px] leading-none ' + (selected ? 'text-zinc-300' : 'text-muted') + '">' + key.slice(0, 4) + '</span>' +
+            (isToday && !selected ? '<span class="w-1 h-1 rounded-full bg-red-600 mt-0.5"></span>' : '');
+          btn.addEventListener('click', () => {
+            appState.selectedDate = key;
+            renderApp();
+          });
+          grid.appendChild(btn);
+        }
+      }
+
+      function buildAxis(el) {
+        el.innerHTML = '';
+        el.style.height = (END_HOUR - START_HOUR) * HOUR_H + 'px';
+        for (let h = START_HOUR; h < END_HOUR; h++) {
+          const cell = document.createElement('div');
+          cell.style.height = HOUR_H + 'px';
+          cell.className = 'pr-1.5 pt-0.5 text-right text-[11px] font-medium text-muted tabular-nums';
+          cell.textContent = pad2(h) + ':00';
+          el.appendChild(cell);
+        }
+      }
+
+      function addHalfHourLines(colEl) {
+        for (let h = START_HOUR; h < END_HOUR; h++) {
+          const rule = document.createElement('div');
+          rule.className = 'half-hour-rule';
+          rule.style.top = (h - START_HOUR) * HOUR_H + HOUR_H / 2 + 'px';
+          colEl.appendChild(rule);
+        }
+      }
+
+      function addSlotButtons(colEl, dateKey) {
+        for (let m = START_HOUR * 60; m < END_HOUR * 60; m += 30) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.style.top = (m - START_HOUR * 60) + 'px';
+          btn.style.height = '30px';
+          btn.title = 'Thêm việc ' + fromMinutes(m) + ' – ' + fromMinutes(Math.min(m + 60, END_HOUR * 60));
+          btn.className = 'absolute left-0 right-0 z-0 hover:bg-zinc-900/[0.03] focus:outline-none transition';
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openCreateForm({
+              date: dateKey,
+              startTime: fromMinutes(m),
+              endTime: fromMinutes(Math.min(m + 60, END_HOUR * 60)),
+            });
+          });
+          colEl.appendChild(btn);
+        }
+      }
+
+      function addNowIndicator(colEl) {
+        const now = new Date();
+        const mins = now.getHours() * 60 + now.getMinutes();
+        if (mins < START_HOUR * 60 || mins > END_HOUR * 60) return;
+        const top = mins - START_HOUR * 60;
+        const line = document.createElement('div');
+        line.style.top = top + 'px';
+        line.className = 'pointer-events-none absolute left-0 right-0 z-20 flex items-center';
+        line.innerHTML = '<span class="w-2.5 h-2.5 -ml-1 rounded-full bg-red-600 shrink-0"></span><div class="w-full h-[2px] bg-red-600"></div>';
+        colEl.appendChild(line);
+      }
+
+      function addTaskCard(colEl, task, compact) {
+        const sMin = Math.max(toMinutes(task.startTime), START_HOUR * 60);
+        const eMin = Math.min(toMinutes(task.endTime), END_HOUR * 60);
+        const top = sMin - START_HOUR * 60;
+        const height = Math.max(eMin - sMin, 24);
+
+        const card = document.createElement('div');
+        card.style.top = top + 1 + 'px';
+        card.style.height = Math.max(height - 2, 22) + 'px';
+        card.className =
+          'absolute left-1 right-1 z-10 rounded-lg border px-2 py-1 overflow-hidden cursor-pointer transition select-none flex flex-col justify-between ' +
+          (task.completed
+            ? 'bg-zinc-100/90 border-zinc-300 text-muted line-through'
+            : 'bg-surface border-zinc-300 hover:border-ink text-ink shadow-[0_1px_2px_rgba(0,0,0,0.04)]');
+
+        const loopSign = task.seriesId ? '<span class="font-bold not-italic mr-1" title="Thuộc chuỗi lặp">↻</span>' : '';
+
+        card.innerHTML =
+          '<div class="flex items-start justify-between gap-1 min-w-0">' +
+          '<div class="flex items-start gap-1.5 min-w-0">' +
+          '<input type="checkbox" ' +
+          (task.completed ? 'checked' : '') +
+          ' data-role="check" class="mt-0.5 w-3.5 h-3.5 rounded border-zinc-400 accent-zinc-900 cursor-pointer shrink-0" />' +
+          '<span class="text-[11px] sm:text-xs font-semibold leading-tight truncate">' +
+          loopSign +
+          escapeHtml(task.title) +
+          '</span></div>' +
+          '<button type="button" data-role="copy" title="Nhân bản (Copy & Sửa)" class="shrink-0 px-1 py-0.5 rounded text-[10px] font-semibold text-muted hover:text-ink hover:bg-zinc-100">⧉</button>' +
+          '</div>' +
+          (height >= 36
+            ? '<div class="text-[10px] text-muted tabular-nums truncate pl-5">' +
+              task.startTime +
+              ' – ' +
+              task.endTime +
+              (!compact && task.notes ? ' · ' + escapeHtml(task.notes) : '') +
+              '</div>'
+            : '');
+
+        card.querySelector('[data-role="check"]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleDone(task.id);
+        });
+
+        card.querySelector('[data-role="copy"]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openCopyForm(task);
+        });
+
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDetail(task.id);
+        });
+
+        colEl.appendChild(card);
+      }
+
+      function renderDay() {
+        const key = appState.selectedDate;
+        document.getElementById('day-view-title').textContent = formatFullDay(key);
+        const tasks = appState.tasks.filter((t) => t.date === key);
+        document.getElementById('day-view-subtitle').textContent =
+          '07:00 – 21:00 · ' + tasks.length + ' khối công việc · Chạm ô trống để thêm việc';
+
+        buildAxis(document.getElementById('day-axis'));
+        const grid = document.getElementById('day-grid');
+        grid.innerHTML = '';
+        addHalfHourLines(grid);
+        addSlotButtons(grid, key);
+        tasks.forEach((t) => addTaskCard(grid, t, false));
+        if (key === toDateKey(new Date())) addNowIndicator(grid);
+      }
+
+      function renderWeek() {
+        const monday = getMondayKey(appState.selectedDate);
+        const todayKey = toDateKey(new Date());
+        document.getElementById('week-year-cell').textContent = monday.slice(0, 4);
+
+        const headers = document.getElementById('week-headers');
+        const cols = document.getElementById('week-columns');
+        headers.innerHTML = '';
+        cols.innerHTML = '';
+        buildAxis(document.getElementById('week-axis'));
+
+        for (let i = 0; i < 7; i++) {
+          const key = addDaysKey(monday, i);
+          const d = parseDateKey(key);
+          const isToday = key === todayKey;
+
+          const hBtn = document.createElement('button');
+          hBtn.type = 'button';
+          hBtn.className = 'py-2 px-1 text-center hover:bg-zinc-100/80 transition flex flex-col items-center ' + (isToday ? 'bg-zinc-900/[0.04]' : '');
+          hBtn.innerHTML =
+            '<span class="text-[11px] font-semibold ' + (isToday ? 'text-red-700' : 'text-muted') + '">' + WEEKDAYS_FULL[d.getDay()] + '</span>' +
+            '<span class="text-xs font-bold text-ink tabular-nums">' + formatDDMMYYYY(key) + '</span>';
+          hBtn.addEventListener('click', () => {
+            appState.selectedDate = key;
+            appState.viewMode = 'day';
+            renderApp();
+          });
+          headers.appendChild(hBtn);
+
+          const col = document.createElement('div');
+          col.className = 'timeline-grid select-none';
+          addHalfHourLines(col);
+          addSlotButtons(col, key);
+          appState.tasks.filter((t) => t.date === key).forEach((t) => addTaskCard(col, t, true));
+          if (isToday) addNowIndicator(col);
+          cols.appendChild(col);
+        }
+      }
+
+      function updateSampleLabels() {
+        const exists = appState.tasks.some((t) => t.isSample);
+        const label = exists ? 'Xóa dữ liệu mẫu' : 'Dữ liệu mẫu';
+        document.getElementById('btn-sample-desktop').textContent = label;
+        document.getElementById('btn-sample-mobile').textContent = label;
+      }
+
+      function renderApp() {
+        updateStatusBar();
+        renderMobileStrip();
+        updateSampleLabels();
+
+        const dayBtn = document.getElementById('btn-view-day');
+        const weekBtn = document.getElementById('btn-view-week');
+
+        if (appState.viewMode === 'day') {
+          document.getElementById('day-view').classList.remove('hidden');
+          document.getElementById('week-view').classList.add('hidden');
+          dayBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-ink text-white transition';
+          weekBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold text-muted hover:text-ink transition';
+          renderDay();
+        } else {
+          document.getElementById('week-view').classList.remove('hidden');
+          document.getElementById('day-view').classList.add('hidden');
+          weekBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-ink text-white transition';
+          dayBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold text-muted hover:text-ink transition';
+          renderWeek();
+        }
+      }
+
+      function fillTimeSelects() {
+        const startSel = document.getElementById('f-start');
+        const endSel = document.getElementById('f-end');
+        startSel.innerHTML = '';
+        endSel.innerHTML = '';
+
+        for (let m = START_HOUR * 60; m < END_HOUR * 60; m += 30) {
+          const val = fromMinutes(m);
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = val;
+          startSel.appendChild(opt);
+        }
+
+        for (let m = START_HOUR * 60 + 30; m <= END_HOUR * 60; m += 30) {
+          const val = fromMinutes(m);
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = val;
+          endSel.appendChild(opt);
+        }
+      }
+
+      function checkOverlap() {
+        const dateVal = document.getElementById('f-date').value;
+        const startVal = document.getElementById('f-start').value;
+        const endVal = document.getElementById('f-end').value;
+        const editId = document.getElementById('f-id').value || null;
+        const box = document.getElementById('overlap-box');
+        const msg = document.getElementById('overlap-msg');
+
+        if (!dateVal || !startVal || !endVal) {
+          box.classList.add('hidden');
+          return;
+        }
+        if (toMinutes(endVal) <= toMinutes(startVal)) {
+          box.classList.remove('hidden');
+          msg.textContent = 'Giờ kết thúc phải muộn hơn giờ bắt đầu.';
+          return;
+        }
+        const hits = getOverlaps(dateVal, startVal, endVal, editId);
+        if (hits.length > 0) {
+          box.classList.remove('hidden');
+          msg.textContent =
+            'Khung giờ trùng với: ' + hits.map((h) => '"' + h.title + '" (' + h.startTime + '–' + h.endTime + ')').join(', ');
+        } else {
+          box.classList.add('hidden');
+        }
+      }
+
+      function openCreateForm(opts) {
+        document.getElementById('form-title').textContent = 'Thêm khối công việc';
+        document.getElementById('f-id').value = '';
+        document.getElementById('f-series-id').value = '';
+        document.getElementById('f-scope').value = 'single';
+        document.getElementById('f-title').value = '';
+        document.getElementById('f-date').value = (opts && opts.date) || appState.selectedDate;
+        document.getElementById('f-start').value = (opts && opts.startTime) || '09:00';
+        document.getElementById('f-end').value = (opts && opts.endTime) || '10:00';
+        document.getElementById('f-reminder').value = '15';
+        document.getElementById('f-repeat').value = 'none';
+        document.getElementById('f-repeat-until').value = addDaysKey((opts && opts.date) || appState.selectedDate, 28);
+        document.getElementById('f-repeat-until-wrap').classList.add('hidden');
+        document.getElementById('f-notes').value = '';
+        checkOverlap();
+        document.getElementById('modal-form').classList.remove('hidden');
+        document.getElementById('f-title').focus();
+      }
+
+      function openCopyForm(src) {
+        closeDetail();
+        document.getElementById('form-title').textContent = 'Nhân bản khối công việc (Copy & Sửa)';
+        document.getElementById('f-id').value = '';
+        document.getElementById('f-series-id').value = '';
+        document.getElementById('f-scope').value = 'single';
+        document.getElementById('f-title').value = src.title;
+        document.getElementById('f-date').value = src.date;
+        document.getElementById('f-start').value = src.startTime;
+        document.getElementById('f-end').value = src.endTime;
+        document.getElementById('f-reminder').value = String(src.reminderMinutes != null ? src.reminderMinutes : '15');
+        document.getElementById('f-repeat').value = 'none';
+        document.getElementById('f-repeat-until-wrap').classList.add('hidden');
+        document.getElementById('f-notes').value = src.notes || '';
+        checkOverlap();
+        document.getElementById('modal-form').classList.remove('hidden');
+      }
+
+      function openEditForm(task, scope) {
+        closeDetail();
+        document.getElementById('form-title').textContent =
+          scope === 'following' ? 'Chỉnh sửa buổi này & về sau (↻)' : 'Chỉnh sửa khối công việc';
+        document.getElementById('f-id').value = task.id;
+        document.getElementById('f-series-id').value = task.seriesId || '';
+        document.getElementById('f-scope').value = scope || 'single';
+        document.getElementById('f-title').value = task.title;
+        document.getElementById('f-date').value = task.date;
+        document.getElementById('f-start').value = task.startTime;
+        document.getElementById('f-end').value = task.endTime;
+        document.getElementById('f-reminder').value = String(task.reminderMinutes != null ? task.reminderMinutes : '15');
+        document.getElementById('f-repeat').value = task.repeatType || 'none';
+        document.getElementById('f-repeat-until-wrap').classList.add('hidden');
+        document.getElementById('f-notes').value = task.notes || '';
+        checkOverlap();
+        document.getElementById('modal-form').classList.remove('hidden');
+      }
+
+      function closeForm() {
+        document.getElementById('modal-form').classList.add('hidden');
+      }
+
+      function openDetail(taskId) {
+        const task = appState.tasks.find((t) => t.id === taskId);
+        if (!task) return;
+        appState.detailId = taskId;
+
+        document.getElementById('d-title').textContent = task.title;
+        document.getElementById('d-datetime').textContent = formatFullDay(task.date) + ' · ' + task.startTime + ' – ' + task.endTime;
+        document.getElementById('d-status-badge').textContent = task.completed ? 'Đã hoàn thành' : 'Đang lên lịch';
+        document.getElementById('d-series-badge').classList.toggle('hidden', !task.seriesId);
+
+        const remLabels = {
+          none: 'Không nhắc',
+          0: 'Đúng giờ',
+          5: 'Trước 5 phút',
+          15: 'Trước 15 phút',
+          30: 'Trước 30 phút',
+        };
+        document.getElementById('d-reminder').textContent = remLabels[String(task.reminderMinutes)] || 'Trước 15 phút';
+        document.getElementById('d-notes').textContent = task.notes || '(Không có ghi chú)';
+        document.getElementById('d-toggle-done').textContent = task.completed ? '↺ Bỏ hoàn thành' : '✓ Hoàn thành';
+        document.getElementById('modal-detail').classList.remove('hidden');
+      }
+
+      function closeDetail() {
+        document.getElementById('modal-detail').classList.add('hidden');
+        appState.detailId = null;
+      }
+
+      function toggleDone(taskId) {
+        const idx = appState.tasks.findIndex((t) => t.id === taskId);
+        if (idx === -1) return;
+        appState.tasks[idx].completed = !appState.tasks[idx].completed;
+        saveTasks();
+        renderApp();
+      }
+
+      function moveTomorrow(task) {
+        const idx = appState.tasks.findIndex((t) => t.id === task.id);
+        if (idx === -1) return;
+        const nextKey = addDaysKey(task.date, 1);
+        appState.tasks[idx].date = nextKey;
+        appState.selectedDate = nextKey;
+        saveTasks();
+        closeDetail();
+        renderApp();
+      }
+
+      function askScope(actionType, task) {
+        appState.pendingScope = { actionType: actionType, task: task };
+        document.getElementById('scope-title').textContent =
+          actionType === 'delete' ? 'Xóa buổi thuộc chuỗi lặp lại (↻)' : 'Sửa buổi thuộc chuỗi lặp lại (↻)';
+        document.getElementById('scope-desc').textContent =
+          '"' + task.title + '" thuộc chuỗi lặp. Chọn phạm vi áp dụng:';
+        document.getElementById('modal-scope').classList.remove('hidden');
+      }
+
+      function closeScope() {
+        document.getElementById('modal-scope').classList.add('hidden');
+        appState.pendingScope = null;
+      }
+
+      function removeTask(task, scope) {
+        if (scope === 'following' && task.seriesId) {
+          const removed = appState.tasks.filter((t) => t.seriesId === task.seriesId && t.date >= task.date);
+          appState.tasks = appState.tasks.filter((t) => !(t.seriesId === task.seriesId && t.date >= task.date));
+          removed.forEach((r) => deleteDocFromFirestore(r.id));
+        } else {
+          appState.tasks = appState.tasks.filter((t) => t.id !== task.id);
+          deleteDocFromFirestore(task.id);
+        }
+        saveTasks();
+        closeDetail();
+        renderApp();
+      }
+
+      function showReminder(task) {
+        appState.activeReminder = task;
+        playChime();
+        document.getElementById('reminder-card-title').textContent = task.title;
+        document.getElementById('reminder-card-time').textContent = formatDDMMYYYY(task.date) + ' · ' + task.startTime + ' – ' + task.endTime;
+        document.getElementById('reminder-card').classList.remove('hidden');
+
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification(task.title, {
+              body: task.startTime + ' – ' + task.endTime + (task.notes ? ' · ' + task.notes : ''),
+            });
+          } catch (_) {}
+        }
+      }
+
+      function scanReminders() {
+        const now = new Date();
+        const nowMs = now.getTime();
+        const todayKey = toDateKey(now);
+
+        for (let i = 0; i < appState.tasks.length; i++) {
+          const task = appState.tasks[i];
+          if (task.completed || task.date !== todayKey) continue;
+          if (task.reminderMinutes === 'none' || task.reminderMinutes == null) continue;
+
+          const dParts = task.date.split('-').map(Number);
+          const sParts = task.startTime.split(':').map(Number);
+          const startMs = new Date(dParts[0], dParts[1] - 1, dParts[2], sParts[0], sParts[1], 0).getTime();
+          const triggerMs = startMs - Number(task.reminderMinutes) * 60000;
+          const key = task.id + '_' + task.date;
+
+          if (appState.snoozed[key]) {
+            if (nowMs >= appState.snoozed[key]) {
+              delete appState.snoozed[key];
+              showReminder(task);
+            }
+            continue;
+          }
+
+          if (nowMs >= triggerMs && nowMs <= startMs + 5 * 60000 && !appState.notified[key]) {
+            appState.notified[key] = true;
+            showReminder(task);
+          }
+        }
+      }
+
+      function bindAll() {
+        document.body.addEventListener(
+          'click',
+          () => {
+            if ('Notification' in window && Notification.permission === 'default') {
+              Notification.requestPermission().catch(() => {});
+            }
+          },
+          { once: true }
+        );
+
+        document.getElementById('btn-prev').addEventListener('click', () => {
+          appState.selectedDate = addDaysKey(appState.selectedDate, appState.viewMode === 'week' ? -7 : -1);
+          renderApp();
+        });
+
+        document.getElementById('btn-next').addEventListener('click', () => {
+          appState.selectedDate = addDaysKey(appState.selectedDate, appState.viewMode === 'week' ? 7 : 1);
+          renderApp();
+        });
+
+        document.getElementById('btn-today').addEventListener('click', () => {
+          appState.selectedDate = toDateKey(new Date());
+          renderApp();
+        });
+
+        document.getElementById('btn-view-day').addEventListener('click', () => {
+          appState.viewMode = 'day';
+          renderApp();
+        });
+
+        document.getElementById('btn-view-week').addEventListener('click', () => {
+          appState.viewMode = 'week';
+          renderApp();
+        });
+
+        document.getElementById('fab-add').addEventListener('click', () => {
+          openCreateForm({ date: appState.selectedDate, startTime: '09:00', endTime: '10:00' });
+        });
+
+        const toggleSample = () => {
+          const hasSample = appState.tasks.some((t) => t.isSample);
+          if (hasSample) {
+            appState.tasks = appState.tasks.filter((t) => !t.isSample);
+          } else {
+            appState.tasks = appState.tasks.concat(createSampleTasks(appState.selectedDate));
+          }
+          saveTasks();
+          renderApp();
+        };
+        document.getElementById('btn-sample-desktop').addEventListener('click', toggleSample);
+        document.getElementById('btn-sample-mobile').addEventListener('click', toggleSample);
+
+        ['f-date', 'f-start', 'f-end'].forEach((id) => {
+          document.getElementById(id).addEventListener('change', checkOverlap);
+        });
+
+        document.getElementById('f-repeat').addEventListener('change', (e) => {
+          document.getElementById('f-repeat-until-wrap').classList.toggle('hidden', e.target.value !== 'weekly_until');
+        });
+
+        document.getElementById('form-close').addEventListener('click', closeForm);
+        document.getElementById('form-cancel').addEventListener('click', closeForm);
+
+        document.getElementById('task-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const title = document.getElementById('f-title').value.trim();
+          const date = document.getElementById('f-date').value;
+          const startTime = document.getElementById('f-start').value;
+          const endTime = document.getElementById('f-end').value;
+          const remRaw = document.getElementById('f-reminder').value;
+          const reminderMinutes = remRaw === 'none' ? 'none' : Number(remRaw);
+          const repeatType = document.getElementById('f-repeat').value;
+          const repeatUntil = document.getElementById('f-repeat-until').value;
+          const notes = document.getElementById('f-notes').value.trim();
+          const existingId = document.getElementById('f-id').value;
+          const scope = document.getElementById('f-scope').value;
+
+          if (!title || !date) return;
+          if (toMinutes(endTime) <= toMinutes(startTime)) {
+            alert('Giờ kết thúc phải lớn hơn giờ bắt đầu.');
+            return;
+          }
+
+          if (existingId) {
+            const orig = appState.tasks.find((t) => t.id === existingId);
+            if (orig && scope === 'following' && orig.seriesId) {
+              appState.tasks = appState.tasks.map((t) => {
+                if (t.seriesId === orig.seriesId && t.date >= orig.date) {
+                  return Object.assign({}, t, {
+                    title: title,
+                    startTime: startTime,
+                    endTime: endTime,
+                    reminderMinutes: reminderMinutes,
+                    notes: notes,
+                  });
+                }
+                return t;
+              });
+            } else {
+              appState.tasks = appState.tasks.map((t) =>
+                t.id === existingId
+                  ? Object.assign({}, t, {
+                      title: title,
+                      date: date,
+                      startTime: startTime,
+                      endTime: endTime,
+                      reminderMinutes: reminderMinutes,
+                      notes: notes,
+                    })
+                  : t
+              );
+            }
+          } else {
+            const created = expandSeries({
+              title: title,
+              date: date,
+              startTime: startTime,
+              endTime: endTime,
+              reminderMinutes: reminderMinutes,
+              repeatType: repeatType,
+              repeatUntil: repeatUntil,
+              notes: notes,
+            });
+            appState.tasks = appState.tasks.concat(created);
+          }
+
+          appState.selectedDate = date;
+          saveTasks();
+          closeForm();
+          renderApp();
+        });
+
+        document.getElementById('detail-close').addEventListener('click', closeDetail);
+
+        document.getElementById('d-toggle-done').addEventListener('click', () => {
+          if (!appState.detailId) return;
+          const id = appState.detailId;
+          toggleDone(id);
+          openDetail(id);
+        });
+
+        document.getElementById('d-copy').addEventListener('click', () => {
+          const task = appState.tasks.find((t) => t.id === appState.detailId);
+          if (task) openCopyForm(task);
+        });
+
+        document.getElementById('d-tomorrow').addEventListener('click', () => {
+          const task = appState.tasks.find((t) => t.id === appState.detailId);
+          if (task) moveTomorrow(task);
+        });
+
+        document.getElementById('d-ics').addEventListener('click', () => {
+          const task = appState.tasks.find((t) => t.id === appState.detailId);
+          if (task) downloadICS(task);
+        });
+
+        document.getElementById('d-edit').addEventListener('click', () => {
+          const task = appState.tasks.find((t) => t.id === appState.detailId);
+          if (!task) return;
+          if (task.seriesId) askScope('edit', task);
+          else openEditForm(task, 'single');
+        });
+
+        document.getElementById('d-delete').addEventListener('click', () => {
+          const task = appState.tasks.find((t) => t.id === appState.detailId);
+          if (!task) return;
+          if (task.seriesId) askScope('delete', task);
+          else removeTask(task, 'single');
+        });
+
+        document.getElementById('scope-single').addEventListener('click', () => {
+          const p = appState.pendingScope;
+          closeScope();
+          if (!p) return;
+          if (p.actionType === 'edit') openEditForm(p.task, 'single');
+          else removeTask(p.task, 'single');
+        });
+
+        document.getElementById('scope-following').addEventListener('click', () => {
+          const p = appState.pendingScope;
+          closeScope();
+          if (!p) return;
+          if (p.actionType === 'edit') openEditForm(p.task, 'following');
+          else removeTask(p.task, 'following');
+        });
+
+        document.getElementById('scope-cancel').addEventListener('click', closeScope);
+
+        document.getElementById('reminder-close').addEventListener('click', () => {
+          document.getElementById('reminder-card').classList.add('hidden');
+        });
+
+        document.getElementById('reminder-snooze').addEventListener('click', () => {
+          if (appState.activeReminder) {
+            const t = appState.activeReminder;
+            appState.snoozed[t.id + '_' + t.date] = Date.now() + 5 * 60000;
+          }
+          document.getElementById('reminder-card').classList.add('hidden');
+        });
+
+        document.getElementById('reminder-done').addEventListener('click', () => {
+          if (appState.activeReminder) {
+            toggleDone(appState.activeReminder.id);
+          }
+          document.getElementById('reminder-card').classList.add('hidden');
+        });
+
+        document.getElementById('btn-firebase-open').addEventListener('click', () => {
+          document.getElementById('fb-input').value = localStorage.getItem(FB_CFG_KEY) || '';
+          document.getElementById('modal-firebase').classList.remove('hidden');
+        });
+
+        document.getElementById('fb-close').addEventListener('click', () => {
+          document.getElementById('modal-firebase').classList.add('hidden');
+        });
+
+        document.getElementById('fb-save').addEventListener('click', () => {
+          const raw = document.getElementById('fb-input').value.trim();
+          if (!raw) return;
+          try {
+            JSON.parse(raw);
+            localStorage.setItem(FB_CFG_KEY, raw);
+            document.getElementById('modal-firebase').classList.add('hidden');
+            initFirebaseSync();
+            setTimeout(pushAllToFirestore, 1200);
+          } catch (_) {
+            alert('Cấu hình JSON không hợp lệ.');
+          }
+        });
+
+        document.getElementById('fb-clear').addEventListener('click', () => {
+          localStorage.removeItem(FB_CFG_KEY);
+          if (appState.fbUnsub) appState.fbUnsub();
+          appState.fbDocsRef = null;
+          document.getElementById('modal-firebase').classList.add('hidden');
+          initFirebaseSync();
+        });
+
+        let wasDesktop = window.innerWidth >= 768;
+        window.addEventListener('resize', () => {
+          const isDesktop = window.innerWidth >= 768;
+          if (isDesktop !== wasDesktop) {
+            wasDesktop = isDesktop;
+            appState.viewMode = isDesktop ? 'week' : 'day';
+            renderApp();
+          }
+        });
+      }
+
+      fillTimeSelects();
+      loadTasks();
+      bindAll();
+      renderApp();
+      initFirebaseSync();
+      scanReminders();
+      setInterval(scanReminders, 20000);
+      setInterval(updateStatusBar, 30000);
+    })();
+  </script>
+</body>
+</html>
